@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart' hide FilledButton, TextButton;
+import 'package:sembast/sembast.dart';
 
 import '../presentation/game_controls.dart';
 import '../presentation/game_dialog.dart';
@@ -16,15 +17,31 @@ import '../presentation/game_theme.dart';
 import '../presentation/kenney_sprites.dart';
 
 class SaveGate extends StatefulWidget {
-  const SaveGate({super.key, required this.builder});
+  const SaveGate({
+    super.key,
+    required this.builder,
+    this.loadArt,
+    this.database,
+    this.nowMs,
+  });
   final Widget Function(LanternRun, SaveRepository, Duration Function(), String)
   builder;
+
+  /// Test seam: warms the art cache before opening the save.
+  final Future<void> Function()? loadArt;
+
+  /// Test seam: an already opened save database (in-memory in widget tests).
+  final Database? database;
+
+  /// Test seam: fake milliseconds clock for the lease.
+  final int Function()? nowMs;
   @override
   State<SaveGate> createState() => _SaveGateState();
 }
 
 class _SaveGateState extends State<SaveGate> {
   final clock = Stopwatch()..start();
+  Database? db;
   SaveRepository? repo;
   LanternRun? run;
   String? error;
@@ -40,39 +57,64 @@ class _SaveGateState extends State<SaveGate> {
   }
 
   Future<void> _open() async {
+    heartbeat?.cancel();
     try {
-      await KenneySprites.load();
-      final db = await openSaveDatabase();
-      repo = SaveRepository(db, owner: sessionOwner());
-      if (!await repo!.acquire()) {
+      await (widget.loadArt ?? KenneySprites.load)();
+      final database = db ??= widget.database ?? await openSaveDatabase();
+      final repository = repo ??= SaveRepository(
+        database,
+        owner: sessionOwner(),
+        nowMs: widget.nowMs,
+      );
+      if (!await repository.acquire()) {
+        final seconds = (await repository.leaseRemainingMs() / 1000).ceil();
         throw StateError(
-          'Partida abierta en otra pestaña. Ciérrala y recarga.',
+          'Partida abierta en otra pestaña. '
+          'Espera $seconds s y pulsa Reintentar.',
         );
       }
-      final data = await repo!.load();
+      final data = await repository.load();
       run = data == null
           ? LanternRun(now: () => clock.elapsed, campaign: true)
           : LanternRun.fromLegacy(data, now: () => clock.elapsed);
       if (data == null || data['campaign'] != true) {
-        await repo!.save(run!.toJson());
+        await repository.save(run!.toJson());
       }
-      heartbeat = Timer.periodic(const Duration(seconds: 5), (_) async {
-        try {
-          await repo!.renew();
-        } catch (e) {
-          run?.setActive(false);
-          if (mounted) {
-            setState(() {
-              error = '$e';
-              status = 'Guardado detenido';
-            });
-          }
-        }
-      });
+      status = 'Guardado local';
+      _startHeartbeat();
     } catch (e) {
       error = '$e';
     }
     if (mounted) setState(() => loading = false);
+  }
+
+  void _startHeartbeat() {
+    final repository = repo;
+    if (repository == null) return;
+    heartbeat?.cancel();
+    heartbeat = Timer.periodic(const Duration(seconds: 5), (_) async {
+      try {
+        await repository.renew();
+      } catch (e) {
+        run?.setActive(false);
+        heartbeat?.cancel();
+        if (mounted) {
+          setState(() {
+            error = '$e';
+            status = 'Guardado detenido';
+          });
+        }
+      }
+    });
+  }
+
+  /// Re-runs open → acquire → load so an expired lease can be reclaimed.
+  Future<void> _retry() async {
+    setState(() {
+      error = null;
+      loading = true;
+    });
+    await _open();
   }
 
   Future<void> _recover() async {
@@ -80,15 +122,7 @@ class _SaveGateState extends State<SaveGate> {
       await repo!.restoreBackup();
       final data = await repo!.load();
       run = LanternRun.fromJson(data!, now: () => clock.elapsed);
-      heartbeat?.cancel();
-      heartbeat = Timer.periodic(const Duration(seconds: 5), (_) {
-        unawaited(
-          repo!.renew().catchError((Object e) {
-            run?.setActive(false);
-            if (mounted) setState(() => error = '$e');
-          }),
-        );
-      });
+      _startHeartbeat();
       if (mounted) setState(() => error = null);
     } catch (e) {
       if (mounted) {
@@ -155,8 +189,15 @@ class _SaveGateState extends State<SaveGate> {
                   const Text(
                     'No se borrarán datos ni se creará una partida vacía.',
                   ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: _retry,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('Reintentar'),
+                  ),
                   if (repo != null)
                     FilledButton(
+                      secondary: true,
                       onPressed: () async {
                         final ok = await showDialog<bool>(
                           context: context,

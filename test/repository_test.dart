@@ -26,6 +26,20 @@ void main() {
       await b.close();
     },
   );
+  test('La espera restante de la concesión se informa sin tocarla', () async {
+    var now = 1000;
+    final db = await databaseFactoryMemory.openDatabase('lease-remaining');
+    final a = SaveRepository(db, owner: 'a', nowMs: () => now);
+    final b = SaveRepository(db, owner: 'b', nowMs: () => now);
+    expect(await a.acquire(), isTrue);
+    expect(await b.leaseRemainingMs(), 30000);
+    now += 10000;
+    expect(await b.leaseRemainingMs(), 20000);
+    now += 21000;
+    expect(await b.leaseRemainingMs(), 0);
+    expect(await b.acquire(), isTrue);
+    await b.close();
+  });
   test(
     'Corrupción bloquea escrituras y permite restaurar copia válida',
     () async {
