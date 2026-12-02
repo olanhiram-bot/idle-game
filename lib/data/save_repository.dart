@@ -52,6 +52,14 @@ class SaveRepository {
     return true;
   });
 
+  /// Milliseconds left on the current lease; zero when it is free.
+  Future<int> leaseRemainingMs() async {
+    final lease = await store.record('lease').get(db);
+    final until = lease is Map ? (lease['until'] as int?) ?? 0 : 0;
+    final remaining = until - nowMs();
+    return remaining > 0 ? remaining : 0;
+  }
+
   Future<void> _guard(Transaction txn) async {
     final raw = await store.record('lease').get(txn);
     if (raw is! Map ||

@@ -29,6 +29,6 @@
 - Ayuda inicial omitible con preferencia persistida y texto accesible en ajustes; no es aún tutorial contextual por pasos. No se declara esa tarea terminada.
 - Audio usa sonidos originales sintetizados; falta calificación auditiva en dispositivo y señal de fallo de audio.
 - Geometría de escala/origen compartida en `arena_layout.dart`; posiciones de barras dependen de la misma transformación. Falta la matriz final de capturas de todas las variantes.
-- La versión actual puede requerir esperar la expiración de la concesión tras cerrar abruptamente una pestaña. No borrar almacenamiento para solventarlo.
+- Tras cerrar abruptamente una pestaña o la aplicación, la pantalla de error de guardado ofrece "Reintentar": retoma la concesión en cuanto caduca la ventana de 30 s, sin borrar almacenamiento ni restaurar el respaldo.
 
 Este registro distingue avance de cierre: ninguna tarea se marca completa solo por haber añadido controles o por una compilación correcta.
