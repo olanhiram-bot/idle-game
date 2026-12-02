@@ -1,0 +1,41 @@
+name: verify
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: format / analyze / test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          # Newest stable release on which the gate is green. Flutter 3.50
+          # deprecates package:flutter/material.dart, which turns `flutter
+          # analyze` red (info-level) on the 25 untouched lib/ and test/ files
+          # that import it. Tracking the newest stable would keep this check
+          # permanently red until those imports move to material_ui.
+          flutter-version: 3.47.9
+          cache: true
+          pub-cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test
