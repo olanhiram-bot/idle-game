@@ -19,9 +19,11 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          # Newest stable whose Dart SDK satisfies environment.sdk ^3.13.4.
-          # Flutter 3.50 deprecates package:flutter/material.dart, which turns
-          # `flutter analyze` red on untouched lib/ and test/ sources.
+          # Newest stable release on which the gate is green. Flutter 3.50
+          # deprecates package:flutter/material.dart, which turns `flutter
+          # analyze` red (info-level) on the 25 untouched lib/ and test/ files
+          # that import it. Tracking the newest stable would keep this check
+          # permanently red until those imports move to material_ui.
           flutter-version: 3.47.9
           cache: true
           pub-cache: true
